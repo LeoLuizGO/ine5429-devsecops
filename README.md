@@ -50,14 +50,14 @@ No Windows/macOS o ZAP acessa a app por `host.docker.internal`. No Linux e no CI
 
 ## Roteiro das execuções (demonstrações)
 
-| # | Commit | O que demonstra | Resultado esperado (verificado localmente) |
+| # | Commit | O que demonstra | Resultado no GitHub Actions |
 |---|---|---|---|
-| 1 | `46653ee` versão inicial | achados reais: chave fictícia (Gitleaks) e container como root (Trivy DS-0002, HIGH) | ❌ REPROVADO (secret + iac) |
-| 2 | `f1e130a` corrige IaC e remove `dev.env` | IaC corrigido. **Apagar o arquivo não tira o segredo do histórico** | ❌ REPROVADO (secret) |
-| 3 | `a84b5df` exceção EXC-001 | exceção específica (1 fingerprint), justificada e com prazo | ✅ APROVADO, com "1 exceção aplicada" |
-| 4 | `bc1ca32` **INTENCIONAL**: SQLi | bloqueio efetivo. Semgrep (regra própria) **e** ZAP (plugin 40018) detectam | ❌ REPROVADO (sast + dast) |
-| 5 | `d2c0f82` correção | revalidação com regra e política inalteradas | ✅ APROVADO |
-| 6 | `workflow_dispatch` com `simular_falha_dast=true` | falha operacional ≠ limpo | ❌ REPROVADO (dast: FALHA_OPERACIONAL) |
+| 1 | `46653ee` versão inicial | achados reais: chave fictícia (Gitleaks) e container como root (Trivy DS-0002, HIGH) | ❌ REPROVADO (secret + iac) ([run](https://github.com/LeoLuizGO/ine5429-devsecops/actions/runs/45301648439)) |
+| 2 | `f1e130a` corrige IaC e remove `dev.env` | IaC corrigido. **Apagar o arquivo não tira o segredo do histórico** | ❌ REPROVADO (secret) ([run](https://github.com/LeoLuizGO/ine5429-devsecops/actions/runs/45301995324)) |
+| 3 | `a84b5df` exceção EXC-001 | exceção específica (1 fingerprint), justificada e com prazo | ✅ APROVADO, com "1 exceção aplicada" ([run](https://github.com/LeoLuizGO/ine5429-devsecops/actions/runs/45302340695)) |
+| 4 | `bc1ca32` **INTENCIONAL**: SQLi | bloqueio efetivo. Semgrep (regra própria) **e** ZAP (plugin 40018) detectam | ❌ REPROVADO (sast + dast) ([run](https://github.com/LeoLuizGO/ine5429-devsecops/actions/runs/45302700059)) |
+| 5 | `d2c0f82` correção | revalidação com regra e política inalteradas | ✅ APROVADO ([run](https://github.com/LeoLuizGO/ine5429-devsecops/actions/runs/45303034139)) |
+| 6 | `workflow_dispatch` com `simular_falha_dast=true` | falha operacional ≠ limpo | ❌ REPROVADO (dast: FALHA_OPERACIONAL) ([run](https://github.com/LeoLuizGO/ine5429-devsecops/actions/runs/45303613479)) |
 
 Para a exceção vencida, rode `python security/gate.py --hoje 2027-01-01` sobre os relatórios da execução 5: o gate volta a reprovar e marca EXC-001 como "vencida: ignorada".
 
