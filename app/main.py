@@ -45,5 +45,6 @@ def listar() -> list[Nota]:
 @app.get("/notas/busca")
 def buscar(q: str) -> list[Nota]:
     with conexao() as c:
-        rows = c.execute("SELECT id, titulo, corpo FROM notas WHERE titulo LIKE ?", (f"%{q}%",))
+        # CASO DE TESTE INTENCIONAL (INE5429): SQL injection. NÃO usar em produção.
+        rows = c.execute(f"SELECT id, titulo, corpo FROM notas WHERE titulo LIKE '%{q}%'")
         return [Nota(**dict(r)) for r in rows]
