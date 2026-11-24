@@ -47,4 +47,21 @@ regras:
 # Campo `regra`: secret = Fingerprint do Gitleaks; sca = ID/alias da vuln;
 #                sast = check_id; iac = ID da regra (ex.: DS002); dast = pluginid.
 # Campo opcional `arquivo`: restringe a exceção a um caminho.
-excecoes: []
+excecoes:
+  - id: EXC-001
+    categoria: secret
+    regra: "46653ee13f75a3aed661643c779bd7ee80345934:config/dev.env:generic-api-key:5"
+    justificativa: >-
+      Chave fictícia criada como caso de teste intencional do Gitleaks, gerada
+      aleatoriamente e nunca válida em nenhum serviço. O arquivo foi removido no
+      commit seguinte, mas continua no histórico. Reescrever o histórico
+      (git filter-repo) apagaria a evidência do próprio experimento.
+    risco_residual: >-
+      Se a suposição "nunca foi válida" estiver errada, a chave continua
+      acessível a quem clonar o repositório.
+    controle_compensatorio: >-
+      Não existe conta ou serviço associado à chave. O repositório é privado.
+      A exceção vale só para este fingerprint: qualquer outro segredo, inclusive
+      a mesma chave em outro arquivo, linha ou commit, continua bloqueando.
+    alcance: "Somente o fingerprint acima (commit 46653ee, config/dev.env, linha 5)."
+    revisar_ate: "2026-12-31"
