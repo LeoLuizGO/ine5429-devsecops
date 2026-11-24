@@ -1,0 +1,50 @@
+# Política de bloqueio do pipeline DevSecOps (INE5429).
+# Lida por security/gate.py. Mudar um limite aqui muda a decisão do pipeline.
+versao: 1
+
+# Relatório ausente, inválido, ou de uma análise que não alcançou o alvo:
+#   bloquear -> REPROVA (padrão; "não consegui analisar" nunca vira "está limpo")
+#   alertar  -> só registra (NÃO usar em main)
+falha_operacional: bloquear
+
+regras:
+  secret:
+    # Qualquer segredo bloqueia, inclusive em commits antigos: apagar o arquivo
+    # não tira o segredo do histórico. Gitleaks varre o histórico completo.
+    bloquear: todos
+
+  sca:
+    # O pip-audit não informa severidade (só o ID da vulnerabilidade), então
+    # toda vulnerabilidade conhecida bloqueia. Vulnerabilidade sem correção
+    # publicada também bloqueia: tem que ser tratada com uma exceção justificada.
+    #   todas        -> qualquer vulnerabilidade conhecida bloqueia
+    #   com_correcao -> só bloqueia se existir versão corrigida
+    bloquear: todas
+
+  sast:
+    # Semgrep: INFO < WARNING < ERROR. Bloqueia ERROR.
+    # WARNING aparece no resumo para triagem manual, mas não bloqueia.
+    # Severidade desconhecida bloqueia (fail-closed).
+    severidade_minima: ERROR
+
+  iac:
+    # Trivy: LOW < MEDIUM < HIGH < CRITICAL. Bloqueia HIGH ou mais
+    # (ex.: DS002, container rodando como root).
+    # UNKNOWN bloqueia (fail-closed).
+    severidade_minima: HIGH
+
+  dast:
+    # ZAP riskcode: 0 informativo, 1 baixo, 2 médio, 3 alto. Bloqueia alto.
+    risco_minimo: 3
+    # Fração das operações do OpenAPI que precisam ter recebido requisições do
+    # ZAP (medida pelo log de acesso da aplicação). Abaixo disso, a varredura
+    # não vale como evidência e o resultado é FALHA_OPERACIONAL.
+    cobertura_minima: 1.0
+
+# Exceções: liberam um achado específico que bloquearia.
+# Todos os campos são obrigatórios. Uma exceção vencida deixa de valer
+# automaticamente, e o achado volta a bloquear.
+# Campo `regra`: secret = Fingerprint do Gitleaks; sca = ID/alias da vuln;
+#                sast = check_id; iac = ID da regra (ex.: DS002); dast = pluginid.
+# Campo opcional `arquivo`: restringe a exceção a um caminho.
+excecoes: []

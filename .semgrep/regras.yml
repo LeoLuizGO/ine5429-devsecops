@@ -1,0 +1,19 @@
+rules:
+  - id: sqlite-sql-formatada
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL montado com f-string, format ou concatenação e passado direto ao execute():
+      risco de SQL injection. Use parâmetros (?) e passe os valores como tupla.
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+      owasp: "A03:2021 - Injection"
+      limitacao: >-
+        Só detecta a montagem dentro da própria chamada. Não acompanha a string
+        guardada em variável antes (sql = f"..."; c.execute(sql)).
+    pattern-either:
+      - pattern: $C.execute(f"...", ...)
+      - pattern: $C.execute("..." + $X, ...)
+      - pattern: $C.execute($X + "...", ...)
+      - pattern: $C.execute("...".format(...), ...)
+      - pattern: $C.execute("..." % $X, ...)

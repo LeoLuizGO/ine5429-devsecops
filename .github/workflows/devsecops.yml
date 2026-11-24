@@ -1,0 +1,121 @@
+name: devsecops
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      simular_falha_dast:
+        description: "Simular falha operacional do DAST (alvo inexistente na porta 9999)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # Versões fixas: resultado reproduzível e versão citada no relatório.
+  GITLEAKS_IMG: ghcr.io/gitleaks/gitleaks:v8.30.1
+  SEMGREP_IMG: semgrep/semgrep:1.186.0
+  TRIVY_IMG: aquasec/trivy:0.76.2
+  ZAP_IMG: ghcr.io/zaproxy/zaproxy:2.17.0
+
+jobs:
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0              # histórico completo para o Gitleaks
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Preparar
+        run: |
+          mkdir -p reports && chmod 777 reports
+          python -m pip install --disable-pip-version-check -q -r security/requirements-ci.txt
+          git log -1 --format='%H %s' > reports/commit.txt
+          {
+            echo "gitleaks: $GITLEAKS_IMG"
+            echo "semgrep:  $SEMGREP_IMG"
+            echo "trivy:    $TRIVY_IMG"
+            echo "zap:      $ZAP_IMG"
+            echo "$(pip-audit --version)"
+          } > reports/ferramentas.txt
+
+      # As ferramentas usam continue-on-error: o código de saída delas não decide nada.
+      # Quem decide é o Security Gate, que confere se cada relatório existe, é válido
+      # e veio de uma análise que alcançou o alvo.
+
+      - name: "Secret Detection (Gitleaks, histórico completo)"
+        continue-on-error: true
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" "$GITLEAKS_IMG" \
+            git /repo --no-banner --no-color --report-format json --report-path /repo/reports/gitleaks.json \
+            2>&1 | tee reports/gitleaks.log
+
+      - name: "SCA (pip-audit)"
+        continue-on-error: true
+        run: |
+          pip-audit -r requirements.txt --progress-spinner off --desc on \
+            --format json --output reports/pip-audit.json
+
+      - name: "SAST (Semgrep: p/python + regra própria)"
+        continue-on-error: true
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src "$SEMGREP_IMG" \
+            semgrep scan --metrics=off --config p/python --config .semgrep/regras.yml \
+            --json --output reports/semgrep.json app/
+
+      - name: "IaC (Trivy config)"
+        continue-on-error: true
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/src" -w /src "$TRIVY_IMG" \
+            config --skip-dirs reports --format json --output reports/trivy-iac.json .
+
+      - name: Subir app + teste funcional
+        run: |
+          docker compose up --build -d --wait --wait-timeout 90
+          # --wait só espera o HEALTHCHECK se a imagem tiver um; senão, espera o /health
+          for i in $(seq 1 30); do curl -fsS localhost:8000/health && break; sleep 2; done
+          curl -fsS -X POST localhost:8000/notas -H 'Content-Type: application/json' \
+            -d '{"titulo":"smoke","corpo":"teste funcional do CI"}'
+          curl -fsS 'localhost:8000/notas/busca?q=smo' | tee /dev/stderr | grep -q '"smoke"'
+          curl -fsS localhost:8000/openapi.json -o reports/openapi.json
+
+      - name: "DAST (OWASP ZAP API scan via OpenAPI)"
+        continue-on-error: true
+        env:
+          ALVO: ${{ inputs.simular_falha_dast && 'http://localhost:9999/openapi.json' || 'http://localhost:8000/openapi.json' }}
+        run: |
+          echo "Alvo do DAST: $ALVO"
+          # marca quantas linhas o log da app tem antes do DAST (o smoke test não conta)
+          docker compose logs --no-color --no-log-prefix app 2>/dev/null | wc -l > reports/dast-inicio.txt
+          docker run --rm --network host -v "$PWD/reports:/zap/wrk:rw" "$ZAP_IMG" \
+            zap-api-scan.py -t "$ALVO" -f openapi -J zap.json -r zap.html -I
+
+      - name: Logs da app (evidência de que o DAST alcançou o alvo)
+        if: always()
+        run: |
+          docker compose logs --no-color app > reports/app-completo.log 2>&1 || true
+          if [ -f reports/dast-inicio.txt ]; then
+            # só as linhas registradas depois do início do DAST (o smoke test não conta)
+            docker compose logs --no-color --no-log-prefix app 2>/dev/null \
+              | tail -n +"$(( $(cat reports/dast-inicio.txt) + 1 ))" > reports/app-access.log || true
+          fi
+          echo "Requisições registradas durante o DAST: $(grep -c 'HTTP/1.1"' reports/app-access.log 2>/dev/null || echo 0)"
+
+      - name: Security Gate (decisão final)
+        if: always()
+        run: python security/gate.py --policy security/policy.yml --reports reports
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: relatorios-seguranca-${{ github.run_number }}
+          path: reports/
